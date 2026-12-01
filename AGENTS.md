@@ -2,7 +2,7 @@
 
 个人自用的 Windows 羽毛球场地零点自动预约工具：Node.js ≥24 直接运行 TypeScript，Playwright 驱动本机 Microsoft Edge 的持久化配置，原生 `node:http` 提供本机控制页；无数据库、无构建、无云端。目标站点 `https://86366168.hyshi.cn/web/resource/ROOM/blocks`，规则 10:00–23:00、30 分钟单位、单次 ≤120 分钟、`bookingLimitDays=2` 且含当天（目标日 D 于 D−1 北京时间 00:00 放号）。
 
-**当前基线 1.2.26**。源码与运行资料都在本目录（`E:\newdesktop\羽毛球预约程序`），不要用旧开发目录的数据覆盖。
+**当前基线 1.2.27**。源码与运行资料都在本目录（`E:\newdesktop\羽毛球预约程序`），不要用旧开发目录的数据覆盖。
 
 ## 先读
 
@@ -30,11 +30,11 @@
 2. 浏览器内多采样校时（≤5 次，取不确定度最小者），不把误差下界叠加进等待。
 3. 触发点：`releaseWait = releaseAt + EARLY_GUARD_MS − min(本机墙钟推算, 服务器点估计)`，取较晚者再加余量。
 4. `executeTasks`：先逐条 `prepareExecution`（同批同账号可共用一次快照，`PREPARE_SHARE_MS=3000`）→ 首波（`planFirstWave`：按创建顺序、时段互不重叠、最多 `MAX_PARALLEL_FIRST_SHOTS=2` 条并发，见 1.2.21）→ `submitAttempt` 先落盘 `submitting` 与 `baselineIds` 再 POST。
-5. 响应回来 → `processResult`：首轮冲突用缓存 + `conflictHints` 本地重选（1.2.22 起记录 `lastConflict`/`conflict-local-reselect`）；连续冲突才刷新，零点刷新限时 150ms，超时用缓存；临时错误按零点 `[0,300,300,600]ms` 或迟到任务 `[150,600,1500,3000]ms` 退避。
+5. 响应回来 → `processResult`：首轮冲突用缓存 + `conflictHints` 本地重选（1.2.22 起记录 `lastConflict`/`conflict-local-reselect`）；连续冲突才刷新，零点刷新限时 150ms，超时用缓存；临时错误按零点 `[0,150,150,300]ms`（1.2.27） 或迟到任务 `[150,600,1500,3000]ms` 退避。
 6. 重试阶段严格单在途；1.2.23 起“已完成本地重选、有新候选”的任务先发，其余仍按创建顺序轮转。
 7. 提交后只读核对：`coverageMinutes == duration` → `succeeded`；部分覆盖 → `partial` 立即停止，不补订；查不到 → 账号级冻结（跨重启，需人工核对）。
 
-关键常量（`src/engine.ts`）：`EARLY_GUARD_MS=10`（1.2.24）、`ZERO_WINDOW_MS=15_000`、`ZERO_REFRESH_TIMEOUT_MS=150`、`ZERO_TRANSIENT_DELAYS=[0,300,300,600]`、`TRANSIENT_DELAYS=[150,600,1500,3000]`、`DEGRADED_LIST_TIMEOUT_MS=300`、`ZERO_RECHECK_TIMEOUT_MS=1500`、`PREPARE_SHARE_MS=3000`、`MAX_PARALLEL_FIRST_SHOTS=2`；提交全局间隔 100ms、每条任务 20 次/15 秒。
+关键常量（`src/engine.ts`）：`EARLY_GUARD_MS=10`（1.2.24）、`ZERO_WINDOW_MS=15_000`、`ZERO_REFRESH_TIMEOUT_MS=150`、`ZERO_TRANSIENT_DELAYS=[0,150,150,300]`（1.2.27）、`TRANSIENT_DELAYS=[150,600,1500,3000]`、`DEGRADED_LIST_TIMEOUT_MS=300`、`ZERO_RECHECK_TIMEOUT_MS=1500`、`PREPARE_SHARE_MS=3000`、`MAX_PARALLEL_FIRST_SHOTS=2`；提交全局间隔 100ms、每条任务 20 次/15 秒。
 
 ## 响应判定（不得放宽）
 
@@ -60,6 +60,6 @@
 
 ## 当前状态与已知风险
 
-- 1.2.21 首波并发已于 11-24 零点真实生效（两条首刀并发、`first-wave-parallel`）；1.2.22 诊断留痕、1.2.23 重试优先级、1.2.24 触发余量 10ms、1.2.25 临近零点手动操作保护（5 分钟内拒绝立即演练、手动检查 60 秒内不覆盖更优校时）与本机墙钟锚点刷新均通过测试（现 135 项）与类型检查，但**真实零点尚未验证**。1.2.26 只改 `public/` 控制页（任务分组、开抢倒计时、账号标识），后端未改，smoke 待在 Windows 本机补跑。
+- 1.2.21 首波并发已于 11-24 零点真实生效（两条首刀并发、`first-wave-parallel`）；1.2.22 诊断留痕、1.2.23 重试优先级、1.2.24 触发余量 10ms、1.2.25 临近零点手动操作保护（5 分钟内拒绝立即演练、手动检查 60 秒内不覆盖更优校时）与本机墙钟锚点刷新均通过测试（现 136 项）与类型检查，但**真实零点尚未验证**。1.2.26 只改 `public/` 控制页（任务分组、开抢倒计时、账号标识），后端未改，smoke 待在 Windows 本机补跑。1.2.27 零点临时错误退避缩短为 0/150/150/300ms，并把“演练完成”移入历史记录，真实零点尚未验证。
 - 已知未修：`src/instance.ts` 的端口占用提示硬编码 38321（账号2 会提示错端口）；降级路径“查询失败以空记录继续提交”的重复预约风险面未消除（用户未授权修改），不能声称已消除。
 - 真实零点结果受竞争、网络与平台限流影响，复盘时以 `events.ndjson` 的时间戳、`firstShot`、`lastConflict` 为准，不凭感觉下结论。

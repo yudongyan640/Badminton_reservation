@@ -540,9 +540,27 @@ test('零点连续临时错误按100毫秒下限密集重试，刷新限时150�
   await e.execute(t.id);
   assert.equal(t.status,'succeeded');assert.equal(submits.length,4);
   assert.ok(submits[1]-submits[0]>=100,'第二刀仍受100毫秒下限');
-  assert.ok(submits[2]-submits[1]<=400,`零点第3刀应在约300毫秒后：${submits[2]-submits[1]}`);
-  assert.ok(submits[3]-submits[2]<=400,`零点第4刀应在约300毫秒后：${submits[3]-submits[2]}`);
+  assert.ok(submits[2]-submits[1]<=400,`零点第3刀应在约150毫秒后：${submits[2]-submits[1]}`);
+  assert.ok(submits[3]-submits[2]<=400,`零点第4刀应在约150毫秒后：${submits[3]-submits[2]}`);
   assert.ok(site.listTimeouts.includes(150),'零点临时错误后的刷新必须限时150毫秒');
+}));
+test('1.2.27 零点临时错误退避缩短为0/150/150/300毫秒，仍受100毫秒下限',()=>setup(async(s,e,site)=>{
+  const t=s.add(input);let clock=t.releaseAt+5;
+  e.clock.now=()=>clock;e.clock.monotonic=()=>clock;e.clock.sleep=async ms=>{clock+=ms;};
+  site.snapshot.sampledAt=clock;
+  await e.arm(t.id);
+  const submits:number[]=[];const originalSubmit=site.submit.bind(site);
+  site.submit=async(task,r)=>{submits.push(clock);return originalSubmit(task,r);};
+  site.results=[{kind:'transient'},{kind:'transient'},{kind:'transient'},{kind:'transient'},{kind:'created'}];
+  site.afterSubmit=(sent,r)=>{if(site.attempts.length===5)site.records=[booking(sent,r)];};
+  await e.execute(t.id);
+  assert.equal(t.status,'succeeded');assert.equal(submits.length,5);
+  const gaps=submits.slice(1).map((v,i)=>v-submits[i]);
+  assert.ok(gaps.every(g=>g>=100),`任何两刀间隔不得低于100毫秒：${gaps}`);
+  assert.ok(gaps[1]>=140&&gaps[1]<=250,`零点第3刀应在约150毫秒后：${gaps[1]}`);
+  assert.ok(gaps[2]>=140&&gaps[2]<=250,`零点第4刀应在约150毫秒后：${gaps[2]}`);
+  assert.ok(gaps[3]>=290&&gaps[3]<=400,`零点第5刀应在约300毫秒后：${gaps[3]}`);
+  assert.ok(site.listTimeouts.includes(150),'零点临时错误后的刷新仍限时150毫秒');
 }));
 test('非零点临时错误仍保持原有退避节奏',()=>setup(async(s,e,site)=>{
   const t=s.add(input);let clock=t.releaseAt+60_000;
