@@ -18,6 +18,8 @@
   font-family:var(--font-text);color:var(--ink);background:var(--canvas);font-synthesis:none;-webkit-font-smoothing:antialiased
 }
 *{box-sizing:border-box}
+/* 带 hidden 属性的元素一律隐藏：避免 .next-release 等写了 display 的组件在隐藏时仍显示空框。 */
+[hidden]{display:none!important}
 body{margin:0;background:var(--canvas);color:var(--ink);font-size:14px;line-height:1.5}
 button,input,select{font:inherit;color:inherit}
 button,.file-button{cursor:pointer}
