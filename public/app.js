@@ -42,7 +42,7 @@ function moveCalendarMonth(change){const date=new Date(calendarMonth+'-01T00:00:
 $('#calendar-refresh').onclick=()=>loadCalendar();$('#calendar-prev').onclick=()=>moveCalendarMonth(-1);$('#calendar-next-month').onclick=()=>moveCalendarMonth(1);$('#calendar-today').onclick=()=>{calendarMonth=dateString(Date.now()).slice(0,7);loadCalendar();};
 function alertResult(t){if(!$('#sound').checked||!audio)return;const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=t.status==='succeeded'?660:440;g.gain.setValueAtTime(.07,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.3);o.start();o.stop(audio.currentTime+.3);}
 // 1.2.26：任务按“进行中 / 待启用 / 历史”分组；历史默认只显示最近5条，单行紧凑显示，点开看详情与操作。
-const ACTIVE_STATUSES=['scheduled','checking','submitting','unknown'],IDLE_STATUSES=['draft','rehearsed'],HISTORY_PREVIEW=5;
+const ACTIVE_STATUSES=['scheduled','checking','submitting','unknown'],IDLE_STATUSES=['draft'],HISTORY_PREVIEW=5;
 let showAllHistory=false,lastTaskKey='';const openHistory=new Set();
 const weekday=date=>new Intl.DateTimeFormat('zh-CN',{weekday:'long',timeZone:'Asia/Shanghai'}).format(new Date(date+'T12:00:00+08:00'));
 function taskBody(t){

@@ -267,11 +267,11 @@ test('电脑已过零点但服务器保守时间尚未到点时仍然等待',()=
   wall+=700;mono+=700;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
   await e.execute(t.id);assert.equal(t.status,'succeeded');assert.equal(site.attempts.length,1);
 }));
-test('零点触发点取双时钟较晚者加10毫秒，校时误差只记录不参与等待',()=>setup(async(s,e,site)=>{
-  const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt+5,mono=1000;
+test('零点触发点取双时钟较晚者（余量0毫秒），校时误差只记录不参与等待',()=>setup(async(s,e,site)=>{
+  const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt-5,mono=1000;
   site.snapshot.serverUncertaintyMs=50;e.clock.now=()=>wall;e.clock.monotonic=()=>mono;
-  await e.arm(t.id);await e.execute(t.id);assert.equal(site.attempts.length,0,'未到10毫秒余量不得提交');
-  wall=t.releaseAt+20;mono+=10;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
+  await e.arm(t.id);await e.execute(t.id);assert.equal(site.attempts.length,0,'未到开放时刻不得提交');
+  wall=t.releaseAt;mono+=5;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
   await e.execute(t.id);assert.equal(t.status,'succeeded');assert.equal(t.clockUncertaintyMs,50,'误差仍记录到任务');
 }));
 test('资源分配错误不冻结账号，等待并核对后重试成功',()=>setup(async(s,e,site)=>{
@@ -304,18 +304,18 @@ test('已校时后的系统时钟回拨不会使原有单调时钟预约失效',
   await e.arm(t.id);await e.prepare(t.id);wall=t.releaseAt-30000;mono=11160;
   await e.execute(t.id);assert.equal(site.attempts.length,2);
 }));
-test('放号前多采样仍会执行，但触发边界固定为双时钟较晚者加10毫秒',()=>setup(async(s,e,site)=>{
+test('放号前多采样仍会执行，但触发边界固定为双时钟较晚者（余量0毫秒）',()=>setup(async(s,e,site)=>{
   const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt-10_000,mono=1000,refined=0;
   e.clock.now=()=>wall;e.clock.monotonic=()=>mono;
   site.snapshot.serverOffsetMs=0;site.snapshot.serverUncertaintyMs=137;
   site.refineClock=async()=>{refined++;return {offsetMs:0,uncertaintyMs:20};};
   await e.arm(t.id);await e.prepare(t.id);
   assert.equal(refined,1,'放号前30秒内应做多采样');
-  wall=t.releaseAt+5;mono+=10_005;await e.execute(t.id);assert.equal(site.attempts.length,0,'未到10毫秒余量不得提交');
-  wall=t.releaseAt+20;mono+=15;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
+  wall=t.releaseAt-5;mono+=9_995;await e.execute(t.id);assert.equal(site.attempts.length,0,'未到开放时刻不得提交');
+  wall=t.releaseAt;mono+=5;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
   await e.execute(t.id);
   assert.equal(site.attempts.length,1);assert.equal(t.status,'succeeded');
-  assert.ok((t.localTriggerDelayMs??0)>=10,'最多提前到开放后10毫秒');
+  assert.ok((t.localTriggerDelayMs??-1)>=0,'不得早于开放时刻');
 }));
 test('放号前多采样失败时沿用已有校时，不中断任务',()=>setup(async(s,e,site)=>{
   const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt-10_000,mono=1000;
@@ -474,14 +474,14 @@ test('零点前11秒首次调度时阶段1也受截止限制，失败后仍保�
 
 
 
-test('首发触发点约为服务器点估计的开放后10毫秒，不再叠加校时误差',()=>setup(async(s,e,site)=>{
-  const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt+45,mono=1000;
+test('首发触发点为服务器点估计的开放时刻（余量0毫秒），不再叠加校时误差',()=>setup(async(s,e,site)=>{
+  const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt+35,mono=1000;
   e.clock.now=()=>wall;e.clock.monotonic=()=>mono;site.snapshot.serverOffsetMs=-40;site.snapshot.serverUncertaintyMs=57;
-  await e.arm(t.id);await e.execute(t.id);assert.equal(site.attempts.length,0,'服务器点估计未过开放后10毫秒不得提交');
-  wall=t.releaseAt+56;mono+=6;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
+  await e.arm(t.id);await e.execute(t.id);assert.equal(site.attempts.length,0,'服务器点估计未过开放时刻不得提交');
+  wall=t.releaseAt+46;mono+=11;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
   await e.execute(t.id);
   assert.equal(t.status,'succeeded');assert.equal(site.attempts.length,1);
-  assert.equal(t.triggerDelayMs,16,'服务器时间相对开放时刻约16毫秒');
+  assert.equal(t.triggerDelayMs,6,'服务器时间相对开放时刻约6毫秒');
 }));
 test('零点首个临时错误不查询占用，按最小间隔原目标快速重试',()=>setup(async(s,e,site)=>{
   const t=s.add(input);let wall=t.releaseAt+5,mono=1000;
@@ -540,9 +540,50 @@ test('零点连续临时错误按100毫秒下限密集重试，刷新限时150�
   await e.execute(t.id);
   assert.equal(t.status,'succeeded');assert.equal(submits.length,4);
   assert.ok(submits[1]-submits[0]>=100,'第二刀仍受100毫秒下限');
-  assert.ok(submits[2]-submits[1]<=400,`零点第3刀应在约300毫秒后：${submits[2]-submits[1]}`);
-  assert.ok(submits[3]-submits[2]<=400,`零点第4刀应在约300毫秒后：${submits[3]-submits[2]}`);
+  assert.ok(submits[2]-submits[1]<=400,`零点第3刀应在约150毫秒后：${submits[2]-submits[1]}`);
+  assert.ok(submits[3]-submits[2]<=400,`零点第4刀应在约150毫秒后：${submits[3]-submits[2]}`);
   assert.ok(site.listTimeouts.includes(150),'零点临时错误后的刷新必须限时150毫秒');
+}));
+test('1.2.27 零点临时错误退避缩短为0/150/150/300毫秒，仍受100毫秒下限',()=>setup(async(s,e,site)=>{
+  const t=s.add(input);let clock=t.releaseAt+5;
+  e.clock.now=()=>clock;e.clock.monotonic=()=>clock;e.clock.sleep=async ms=>{clock+=ms;};
+  site.snapshot.sampledAt=clock;
+  await e.arm(t.id);
+  const submits:number[]=[];const originalSubmit=site.submit.bind(site);
+  site.submit=async(task,r)=>{submits.push(clock);return originalSubmit(task,r);};
+  site.results=[{kind:'transient'},{kind:'transient'},{kind:'transient'},{kind:'transient'},{kind:'created'}];
+  site.afterSubmit=(sent,r)=>{if(site.attempts.length===5)site.records=[booking(sent,r)];};
+  await e.execute(t.id);
+  assert.equal(t.status,'succeeded');assert.equal(submits.length,5);
+  const gaps=submits.slice(1).map((v,i)=>v-submits[i]);
+  assert.ok(gaps.every(g=>g>=100),`任何两刀间隔不得低于100毫秒：${gaps}`);
+  assert.ok(gaps[1]>=140&&gaps[1]<=250,`零点第3刀应在约150毫秒后：${gaps[1]}`);
+  assert.ok(gaps[2]>=140&&gaps[2]<=250,`零点第4刀应在约150毫秒后：${gaps[2]}`);
+  assert.ok(gaps[3]>=290&&gaps[3]<=400,`零点第5刀应在约300毫秒后：${gaps[3]}`);
+  assert.ok(site.listTimeouts.includes(150),'零点临时错误后的刷新仍限时150毫秒');
+}));
+test('1.2.29 零点“尚未放号”立即重试：只受100毫秒下限约束，最多3次重试',()=>setup(async(s,e,site)=>{
+  const t=s.add(input);let clock=t.releaseAt;
+  e.clock.now=()=>clock;e.clock.monotonic=()=>clock;e.clock.sleep=async ms=>{clock+=ms;};
+  site.snapshot.sampledAt=clock;
+  await e.arm(t.id);
+  const submits:number[]=[];const originalSubmit=site.submit.bind(site);
+  site.submit=async(task,r)=>{submits.push(clock);return originalSubmit(task,r);};
+  site.results=[{kind:'not-open'},{kind:'not-open'},{kind:'created'}];
+  site.afterSubmit=(sent,r)=>{if(site.attempts.length===3)site.records=[booking(sent,r)];};
+  await e.execute(t.id);
+  assert.equal(t.status,'succeeded');assert.equal(submits.length,3);
+  const gaps=submits.slice(1).map((v,i)=>v-submits[i]);
+  assert.ok(gaps.every(g=>g>=100&&g<=120),`尚未放号后应在100毫秒下限处立即重发：${gaps}`);
+}));
+test('1.2.29 零点“尚未放号”超过3次重试即停止',()=>setup(async(s,e,site)=>{
+  const t=s.add(input);let clock=t.releaseAt;
+  e.clock.now=()=>clock;e.clock.monotonic=()=>clock;e.clock.sleep=async ms=>{clock+=ms;};
+  site.snapshot.sampledAt=clock;
+  await e.arm(t.id);
+  site.results=Array.from({length:10},()=>({kind:'not-open'}));
+  await e.execute(t.id);
+  assert.equal(t.status,'failed');assert.equal(site.attempts.length,4,'首刀+3次重试后停止');
 }));
 test('非零点临时错误仍保持原有退避节奏',()=>setup(async(s,e,site)=>{
   const t=s.add(input);let clock=t.releaseAt+60_000;
@@ -782,7 +823,7 @@ test('临近零点手动检查不覆盖60秒内误差更小的校时',()=>setup(
   const checked=await e.inspect(undefined,{manual:true});
   assert.equal(checked.serverOffsetMs,0,'返回的快照应同步为保留的校时');assert.equal(checked.serverUncertaintyMs,20);
   wall=t.releaseAt+12;mono=1000+12_012;site.results=[{kind:'created'}];site.afterSubmit=(sent,r)=>{site.records=[booking(sent,r)];};
-  await e.execute(t.id);assert.equal(site.attempts.length,1,'仍按多采样校时在开放后约10毫秒提交');assert.equal(t.status,'succeeded');
+  await e.execute(t.id);assert.equal(site.attempts.length,1,'仍按多采样校时在开放后立即提交');assert.equal(t.status,'succeeded');
 }));
 test('手动检查在校时已超过60秒或误差更小时正常更新校时',()=>setup(async(s,e,site)=>{
   const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt-200_000,mono=1000;
