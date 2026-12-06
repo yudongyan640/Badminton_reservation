@@ -22,4 +22,7 @@ npm start                                                         # 账号1 实�
 - 测试使用 FakeSite，不触达真实站点；任何新增测试/脚本也必须保证真实预约写请求为 0。
 - 运行实例环境变量：`BADMINTON_PORT`、`BADMINTON_DATA_DIR`（必须是项目内以 `data` 开头的相对目录）。
 - 改代码前先确认 38321/38322 是否在监听、`data*/tasks.json` 是否有 `submitting` 在途；只读检查时不输出令牌、Cookie 或完整响应。
+- 类型剥离约束：相对导入必须带 `.ts` 后缀（`from './domain.ts'`），纯类型用 `import type`；不能用需要转译的语法（`enum`、`namespace`、构造函数参数属性等），否则 `tsc` 能过但 `node` 运行失败。
+- `scripts/diagnose-login.ts`、`scripts/verify-live-form.ts` 会用 `data*/edge-profile` 访问**真实站点**（只读/演练拦截，不提交）；仅在用户要求时运行，且对应实例运行时会与其抢占同一浏览器配置。`smoke*.ts` 才是本地 UI 冒烟。
+- 控制页 `public/`（`index.html` + 原生 `app.js` + `style.css`，无框架）由 `src/server.ts` 提供；CSP 禁止外部资源（字体、CDN 均不可用）。
 - 文档以中文为主；新增版本说明放在 `docs/1.2.x*.md`，并同步 README、使用说明、项目交接、验证结果、`docs/网站适配与验证.md`。
