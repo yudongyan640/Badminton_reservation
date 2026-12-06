@@ -13,7 +13,7 @@ export interface Site {
   rehearse(task:Task,roomId:string):Promise<{intercepted:number;forwarded:number;fields:string[];roomId:string}>;
 }
 interface Clock {now:()=>number;sleep:(ms:number)=>Promise<unknown>;monotonic:()=>number;}
-interface Prepared {snapshot:Snapshot;records:Booking[];monoAt:number;date:string;accountId:string;}
+interface Prepared {snapshot:Snapshot;records:Booking[];listedMono:number;monoAt:number;date:string;accountId:string;}
 interface SlotChoice {id:string;index:number;slot:{minutes:number;start:string;end:string};}
 // 一条任务在一次放号批次里的执行上下文。同一轮到点的多条任务各自持有上下文；
 // 1.2.21起时段互不重叠的任务首波并发，其余任务与后续重试仍串行。
@@ -156,7 +156,7 @@ export class Engine {
       validateRules(t,shared.snapshot);
       if(t.accountId!==shared.snapshot.accountId)throw Error('登录账号已变化');
       if(t.mode==='live'&&!shared.snapshot.submissionReady)throw Error('网页表单未验证');
-      this.prepared.set(id,{snapshot:shared.snapshot,records:[...shared.records],monoAt:this.clock.monotonic(),date:shared.date,accountId:shared.accountId});
+      this.prepared.set(id,{snapshot:shared.snapshot,records:[...shared.records],listedMono:shared.listedMono,monoAt:this.clock.monotonic(),date:shared.date,accountId:shared.accountId});
       return shared.snapshot;
     }
     const remaining=(limit?:number)=>{
@@ -168,7 +168,7 @@ export class Engine {
     const s=await this.inspect(remaining(opts.preflightTimeoutMs));validateRules(t,s);
     if(t.accountId!==s.accountId)throw Error('登录账号已变化');
     if(t.mode==='live'&&!s.submissionReady)throw Error('网页表单未验证');
-    const records=[...(await this.site.list(t.date,remaining(opts.listTimeoutMs)))];
+    const records=[...(await this.site.list(t.date,remaining(opts.listTimeoutMs)))];const listedMono=this.clock.monotonic();
     // 距放号30秒内再做几次采样，取最短往返样本；只收紧误差上界，不改变保守判定和15毫秒余量。
     // 采样有总预算且必须给零点留出至少1.5秒：放号前时间不够就跳过，绝不阻塞提交。
     if(this.site.refineClock&&t.releaseAt-this.serverNow()<=30_000){
@@ -187,7 +187,7 @@ export class Engine {
         }catch{/* 多采样失败时继续使用已有校时，不在零点前中断任务 */}
       }
     }
-    this.prepared.set(id,{snapshot:s,records,monoAt:this.clock.monotonic(),date:t.date,accountId:s.accountId});return s;
+    this.prepared.set(id,{snapshot:s,records,listedMono,monoAt:this.clock.monotonic(),date:t.date,accountId:s.accountId});return s;
   }
   // 只复用“同一轮、同账号、同日期、刚完成”的预检结果；超过时效一律重新查询。
   private shareablePreparation(id:string,t:Task):Prepared|undefined{
@@ -552,7 +552,7 @@ export class Engine {
     const budget=Math.floor(Math.min(phase>=2?2_500:Infinity,this.releaseWait(t)-100));
     if(budget<=0)return false;
     const quick={preflightTimeoutMs:phase>=2?2_500:8_000,listTimeoutMs:phase>=2?2_500:8_000,deadlineMono:this.clock.monotonic()+budget};
-    try{await this.prepare(id,quick);return true;}
+    try{await this.prepare(id,quick);this.logOccupancy(t,phase);return true;}
     catch(e){
       if(phase<2&&this.releaseWait(t)>10_000)throw e;
       if(t.status==='scheduled'){
@@ -560,6 +560,19 @@ export class Engine {
       }
       return false;
     }
+  }
+  // 1.2.30：记录零点前预检读到的两块场地占用（只有时段），用于区分“放号前已被占”与“零点没抢过”。
+  // 纯诊断：距触发不足500毫秒不写盘，写入失败也不影响预检结果。
+  private logOccupancy(t:Task,phase:number):void{
+    const p=this.prepared.get(t.id);
+    if(!p||this.releaseWait(t)<500)return;
+    try{
+      const occupied=Object.fromEntries(Object.entries(COURTS).map(([court,{id}])=>[court,p.records
+        .filter(b=>b.roomId===id&&VALID_STATUSES.has(b.status||''))
+        .map(b=>`${String(b.beginTime).slice(11,16)}-${String(b.endTime).slice(11,16)}`).sort()]));
+      const beforeReleaseMs=Math.round(t.releaseAt-this.serverNow()+this.clock.monotonic()-p.listedMono);
+      this.store.event(t,'precheck-occupancy',{phase,beforeReleaseMs,occupied});
+    }catch{/* 诊断日志失败不影响零点 */}
   }
   private async tick():Promise<void>{
     if(this.stopped)return;

@@ -585,6 +585,35 @@ test('1.2.29 零点“尚未放号”超过3次重试即停止',()=>setup(async(
   await e.execute(t.id);
   assert.equal(t.status,'failed');assert.equal(site.attempts.length,4,'首刀+3次重试后停止');
 }));
+test('1.2.30 零点前预检记录两块场地的占用区间，不含他人身份信息',()=>setup(async(s,e,site)=>{
+  const t=s.add({...input,date:'2026-10-22',courtPriority:['2','1']});let wall=t.releaseAt-200_000,mono=1000;
+  e.clock.now=()=>wall;e.clock.monotonic=()=>mono;await e.arm(t.id);
+  const taken=(id:string,roomId:string,start:string,end:string,status='OPEN')=>({id,ownerId:'secret-owner',subject:'secret-subject',roomId,beginTime:`${t.date} ${start}:00`,endTime:`${t.date} ${end}:00`,status});
+  assert.equal(await e.precheck(t.id,1),true);
+  wall=t.releaseAt-9_000;mono+=191_000;
+  site.records=[taken('b',COURTS['2'].id,'20:30','22:00'),taken('a',COURTS['2'].id,'10:00','11:00'),taken('c',COURTS['1'].id,'19:00','21:00','CANCELLED'),taken('d','other-room','19:00','21:00')];
+  // 校时耗时不能算进占用读取时刻。
+  site.refineClock=async()=>{wall+=1_000;mono+=1_000;return {offsetMs:0,uncertaintyMs:20};};
+  assert.equal(await e.precheck(t.id,2),true);
+  const text=await readFile(join(s.directory,'events.ndjson'),'utf8');
+  const logged=text.trim().split('\n').map(l=>JSON.parse(l)).filter(x=>x.event==='precheck-occupancy').map(x=>x.detail);
+  assert.deepEqual(logged,[
+    {phase:1,beforeReleaseMs:200_000,occupied:{'1':[],'2':[]}},
+    {phase:2,beforeReleaseMs:9_000,occupied:{'1':[],'2':['10:00-11:00','20:30-22:00']}}
+  ]);
+  assert.doesNotMatch(text,/secret-/);
+  wall=t.releaseAt;mono+=8_000;site.results=[{kind:'created'}];await e.execute(t.id);
+  assert.equal(site.attempts[0],COURTS['1'].id,'场2已被部分占用时首刀仍投完整空闲的场1');
+}));
+test('1.2.30 占用日志写入失败不影响预检，距触发不足500毫秒时不写',()=>setup(async(s,e,site)=>{
+  const t=s.add({...input,date:'2026-10-22'});let wall=t.releaseAt-9_000,mono=1000,writes=0;
+  e.clock.now=()=>wall;e.clock.monotonic=()=>mono;await e.arm(t.id);
+  const original=s.event.bind(s);
+  s.event=(task,event,detail)=>{if(event==='precheck-occupancy'){writes++;throw Error('disk full');}original(task,event,detail);};
+  assert.equal(await e.precheck(t.id,2),true);assert.equal(writes,1);assert.equal(t.status,'scheduled');
+  wall=t.releaseAt-400;mono+=8_600;
+  assert.equal(await e.precheck(t.id,2),true);assert.equal(writes,1,'临近触发不得写盘');
+}));
 test('非零点临时错误仍保持原有退避节奏',()=>setup(async(s,e,site)=>{
   const t=s.add(input);let clock=t.releaseAt+60_000;
   e.clock.now=()=>clock;e.clock.monotonic=()=>clock;e.clock.sleep=async ms=>{clock+=ms;};
