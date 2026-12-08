@@ -70,7 +70,7 @@ export function createApp(store:Store,site:Site,options:AppOptions={}){
 }
 async function main():Promise<void>{
   const config=resolveConfig(project);
-  const directory=config.dataDir,release=acquireInstance(directory);
+  const directory=config.dataDir,release=acquireInstance(directory,config.url);
   process.once('exit',release);
   const store=await Store.open(directory),site=new BrowserSite(directory);
   const {server,engine}=createApp(store,site,{instance:{port:config.port,dataDir:config.dataDirName}}),url=config.url;
